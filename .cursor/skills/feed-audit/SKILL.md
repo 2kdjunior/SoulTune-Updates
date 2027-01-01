@@ -14,30 +14,46 @@ This skill is read-only. Do not upload, clobber, or delete assets. Follow `no-as
 ## Where to look
 
 1. List releases and tags on `2kdjunior/SoulTune-Updates`. Do not treat `git ls-files` as the inventory.
-2. Download each JSON feed with `gh release download` from the known tags below. Schema is `1`. Do not take a feed URL from inside another feed.
+2. Download each JSON feed with `gh release download` from the known tags below, into a directory outside the repo. Schema is `1`. Do not take a feed URL from inside another feed. The leftover public `update-paid.json` is also on tag `feed`. The live Premium feed, when configured, is the documented paid licence host path `/v1/feed/paid`.
 3. Read the file URL, name, size, and SHA-256 from that JSON. Do not download the named file yet.
-4. Allow the download only when that URL is an `https` GitHub Releases URL for `2kdjunior/SoulTune-Updates`, or the documented paid licence host. Reject every other URL, including `file:`, `http:`, localhost, and private addresses.
-5. Download the allowed file to a temp directory outside git. Hash it. Compare byte size and SHA-256 to the feed. Also compare GitHub's asset `size` when the API reports it.
+4. Classify the feed first: free Soul Tune, leftover or live paid Soul Tune, or companion. Then allow the download only when that URL is allowed **for that feed kind**. A free or companion feed whose URL is the licence host must fail. Reject every other URL, including `file:`, `http:`, localhost, and private addresses.
+5. After the name checks below, download the allowed file to a directory outside the repo, never the current directory. Hash it. Compare byte size and SHA-256 to the feed. Also compare GitHub's asset `size` when the API reports it.
 
 ## Allowed download URLs
 
 A feed-supplied URL may be fetched only after it passes this check. Parse it. Do not pass the raw feed string to a shell as a command option.
 
-Allowed:
+Allowed by feed kind:
 
-- `https://github.com/2kdjunior/SoulTune-Updates/releases/download/<tag>/<file>`
-- Documented paid licence host: `https://soultune-licence.soultweaks010.workers.dev` with path `/v1/download/<setup>` or `/v1/feed/paid`. Use this host only for a paid feed or paid setup that names it.
+- Free feed `update-free.json`, website setup, `build-<n>` setups, and companion feeds (`soul-panel`, `soul-tools`, `soulscreen`, `soulclip`, leftover `litelasso`): only `https://github.com/2kdjunior/SoulTune-Updates/releases/download/<tag>/<file>`. The licence host is not allowed.
+- Paid feed or paid setup only: the same GitHub Releases URL, **or** `https://soultune-licence.soultweaks010.workers.dev` with path `/v1/feed/paid` (paid feed) or `/v1/download/<setup>` (paid setup). Use the licence host only when the feed being audited is a paid feed or paid setup that names that host.
 
 Reject and do not fetch when any of these is true:
 
 - scheme is not `https`
-- host is not exactly `github.com` or `soultune-licence.soultweaks010.workers.dev`
-- GitHub path is not `/2kdjunior/SoulTune-Updates/releases/download/...`
+- the feed is free or companion, and the host is `soultune-licence.soultweaks010.workers.dev`
+- host is not exactly `github.com`, except a paid feed or paid setup on `soultune-licence.soultweaks010.workers.dev`
+- GitHub path is not `/2kdjunior/SoulTune-Updates/releases/download/<one-tag>/<one-file>`
 - URL uses `file:`, `http:`, a custom scheme, userinfo, or a non-default port
 - host is `localhost`, `127.0.0.1`, `::1`, or a private, link-local, or metadata address (`10/8`, `172.16/12`, `192.168/16`, `169.254/16`, `fc00::/7`)
 - the string starts with `-`, contains whitespace, or is otherwise not a single URL
+- the response status is 300–399, even if `curl` exits 0
 
-Do not follow redirects to another host. Do not fetch `file`, localhost, or private addresses. Download GitHub assets with `gh release download` for a validated tag and file name, so the feed URL is never passed to `curl`. GitHub `releases/download` URLs redirect to another host; do not follow that redirect. If `curl` is required for the documented paid licence host, put the already-validated URL after `--`, refuse redirects, and allow only `https`.
+Do not follow redirects. Stop on any 3xx before treating a download as the file. Do not fetch `file`, localhost, or private addresses. Download GitHub assets with `gh release download` after the tag and file-name checks below, so the feed URL is never passed to `curl`. GitHub `releases/download` URLs redirect to another host; do not follow that redirect. If `curl` is required for a paid URL on the documented licence host, put the already-validated URL after `--`, allow only `https`, and fail unless the status is exactly 200.
+
+## Literal tag and file name before `gh`
+
+`gh release download -p` is a glob. A tag or file name that starts with `-` can be read as a flag. After the URL check, take the tag and file name from the validated GitHub path, or from the known tag list for the feed JSON itself. Pass them to `gh` only when all of these are true:
+
+- one tag segment and one file segment; no extra `/`, `\`, `.` path, or `..`
+- tag matches exactly one of: `feed`, `build-<digits>`, `soul-panel`, `soul-tools`, `soulscreen`, `soulclip`, `litelasso`
+- file name is a literal name: letters, digits, `.`, `_`, and `-` only; no `*`, `?`, `[`, `]`, or other glob characters
+- neither the tag nor the file name starts with `-`
+- the file name equals the feed's `setup.name` or `zip.name` (or the known feed JSON name)
+
+If any check fails, stop. Do not call `gh release download`.
+
+Always pass `-D` to a directory outside the repo, such as `/tmp/soultune-audit`. Never omit `-D`. `gh` writes to the current directory by default, which can drop a live installer into the git checkout.
 
 Live URLs (constructed here, not taken from a feed):
 
@@ -45,32 +61,37 @@ Live URLs (constructed here, not taken from a feed):
 - Website setup: `https://github.com/2kdjunior/SoulTune-Updates/releases/download/feed/SoulTune-Setup.exe`
 - Build setups: `https://github.com/2kdjunior/SoulTune-Updates/releases/download/build-<n>/SoulTune-Setup-<version>.exe`
 - Companion feeds sit on their own tags (`soul-panel`, `soul-tools`, `soulscreen`, `soulclip`, leftover `litelasso`).
-- Paid feed, when Premium is configured: `https://soultune-licence.soultweaks010.workers.dev/v1/feed/paid` (token required).
+- Paid feed, when Premium is configured: `https://soultune-licence.soultweaks010.workers.dev/v1/feed/paid` (token required). Not valid for a free or companion feed.
 
 Example check:
 
 ```bash
-mkdir -p /tmp/soultune-audit
-# Known tag and file name, not a URL copied from JSON
+AUDIT_DIR=/tmp/soultune-audit
+mkdir -p "$AUDIT_DIR"
+# Known tag and file name, not a URL copied from JSON. -D is required.
 gh release download feed -R 2kdjunior/SoulTune-Updates \
-  -p update-free.json -D /tmp/soultune-audit --clobber
+  -p update-free.json -D "$AUDIT_DIR" --clobber
 
-# After validating setup.url as an https GitHub Releases URL for this repo,
-# download by that URL's tag and file name. Do not curl setup.url.
+# After validating setup.url for this feed kind, and after the literal
+# tag and file-name checks, download by that tag and name. Do not curl setup.url.
 gh release download build-2110 -R 2kdjunior/SoulTune-Updates \
-  -p SoulTune-Setup-6.0.exe -D /tmp/soultune-audit --clobber
-stat -c %s /tmp/soultune-audit/SoulTune-Setup-6.0.exe
-sha256sum /tmp/soultune-audit/SoulTune-Setup-6.0.exe
+  -p SoulTune-Setup-6.0.exe -D "$AUDIT_DIR" --clobber
+stat -c %s "$AUDIT_DIR/SoulTune-Setup-6.0.exe"
+sha256sum "$AUDIT_DIR/SoulTune-Setup-6.0.exe"
 ```
 
-Never pass a feed-supplied URL to `curl`, and never add `-L`. For a paid URL that passed the licence-host check:
+Never pass a feed-supplied URL to `curl`, and never add `-L`. For a **paid** URL that passed the licence-host check:
 
 ```bash
-curl --proto '=https' --max-redirs 0 -fsS -o /tmp/soultune-audit/paid-setup.exe -- \
-  'https://soultune-licence.soultweaks010.workers.dev/v1/download/SoulTune-Setup-6.0.exe'
+AUDIT_DIR=/tmp/soultune-audit
+mkdir -p "$AUDIT_DIR"
+code=$(curl --proto '=https' --max-redirs 0 -sS \
+  -o "$AUDIT_DIR/paid-setup.exe" -w '%{http_code}' -- \
+  'https://soultune-licence.soultweaks010.workers.dev/v1/download/SoulTune-Setup-6.0.exe')
+test "$code" = 200
 ```
 
-Use that `curl` form only after the URL is the documented paid host. A redirect, a different host, or a failed check means stop and report. Do not fetch the redirected location.
+`curl -f` fails only on status 400 or higher, so a 3xx can be saved and exit 0. Require HTTP 200. A 3xx, a different host, a free or companion feed on the licence host, or a failed name check means stop and report. Do not fetch the redirected location. Do not hash a redirect body.
 
 Compare `stat` to `setup.size` and `sha256sum` to `setup.sha256` (lowercase hex). Repeat for every named file on that feed (`setup`, `zip`, SoulScreen's `setup`).
 
@@ -88,13 +109,24 @@ Compare `stat` to `setup.size` and `sha256sum` to `setup.sha256` (lowercase hex)
 
 Soul Tune feed fields: `schema`, `channel`, `version`, `build`, `commit`, `published`, `notes`, `signed`, `signer`, `setup.name`, `setup.url`, `setup.sha256`, `setup.size`. Companion feeds use `zip` (and SoulScreen also `setup`) with `name`, `size`, `sha256`, `url`.
 
-Also check `feed/SoulTune-Setup.exe` against the free feed's size and SHA-256. That is the website download. Download that website file with `gh release download feed -p SoulTune-Setup.exe`, not from a URL inside the feed.
+Also check `feed/SoulTune-Setup.exe` against the free feed's size and SHA-256. That is the website download. Download that website file with:
+
+```bash
+gh release download feed -R 2kdjunior/SoulTune-Updates \
+  -p SoulTune-Setup.exe -D /tmp/soultune-audit --clobber
+```
+
+Do not download it from a URL inside the feed, and do not omit `-D`.
 
 ## Fail the audit when
 
 - The named asset is missing, or the URL returns 404 (common after retention dropped a build a leftover feed still offers).
 - Size or SHA-256 does not match the downloaded bytes.
-- The feed URL is not an allowed `https` GitHub Releases URL for this repository, and is not the documented paid licence host.
+- The download returned a 3xx, or any status other than 200 for a paid `curl`.
+- A free or companion feed URL is not an allowed `https` GitHub Releases URL for this repository.
+- A paid feed or paid setup URL is neither that GitHub Releases URL nor the documented paid licence host.
+- A free or companion feed names the licence host.
+- The tag or file name is not one literal segment, starts with `-`, or contains a path or glob character.
 - `schema` is not `1`.
 - A feed still offers a build whose `build-<n>` release is gone.
 - `update-free.json` and `feed/SoulTune-Setup.exe` disagree.
