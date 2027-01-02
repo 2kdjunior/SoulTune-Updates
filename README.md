@@ -41,11 +41,25 @@ Each sent build also has its own release, `build-<number>`, holding `SoulTune-Se
 
 Sending is a manual **Send update to users** run from the private Soul Tune repository. Users receive a build after that send publishes it here.
 
-### Public `update-paid.json` is leftover
+### Public `update-paid.json` is leftover and should be retired
 
-[update-paid.json](https://github.com/2kdjunior/SoulTune-Updates/releases/download/feed/update-paid.json) is still on the `feed` release. On 2 January 2027 it offered Soul Tune **4.0**, build **1316**, published 29 October 2026, 9:07 PM AEST, and pointed at `build-1316/SoulTune-Setup-4.0.exe`. That setup returns HTTP 404 because retention already removed the build.
+[update-paid.json](https://github.com/2kdjunior/SoulTune-Updates/releases/download/feed/update-paid.json) is still on the `feed` release. Rechecked 2 January 2027: it still offers Soul Tune **4.0**, build **1316**, commit `89a374697b463b29aaa62907bc74c8d550870d57`, published 29 October 2026, 9:07 PM AEST. It points at `build-1316/SoulTune-Setup-4.0.exe`. That release is gone, and the setup URL returns HTTP 404.
 
-With the licence server and Cloudflare credentials set, **Send update to users** writes the paid feed to the licence server’s R2 bucket. Premium copies with a licence server read `{licence server}/v1/feed/paid`. An unauthenticated request to the live licence server’s `/v1/feed/paid` returns HTTP 401 `premium_only`. A copy that asks for channel `paid` in a build with no licence server still opens this public `update-paid.json`. The leftover file remains on the `feed` release.
+That file is the last public paid feed. **Send update to users** wrote it on 29 October 2026 (Soul-Tune run 44) when both feeds still lived on this public `feed` release. The Soul Tune 4.0 updater of that day read the free feed on every start (`CHANNEL = "free"`). Paid plans landed the next day. Current **Send update to users** writes the paid feed to the licence server’s R2 bucket and leaves this public file untouched. The 22 December 2026 send of 6.0 build 2110 uploaded the paid feed to R2 and published only `update-free.json` here.
+
+Shipping copies read other feeds on start:
+
+- Free copies, and any build with no licence server, read `update-free.json`.
+- Premium copies with a licence server read `{licence server}/v1/feed/paid`. Windows build 2110, the setup the free feed currently offers, was stamped with `LICENCE_SERVER=https://soultune-licence.soultweaks010.workers.dev`. If that paid read fails, the copy falls back to the free feed.
+- An unauthenticated request to the live licence server’s `/v1/feed/paid` returns HTTP 401 `premium_only`.
+
+The leftover public URL is still reachable. A copy built with no licence server that asks for channel `paid` (`--cli update --channel paid`) still opens it. Start-up checks use the feeds in the table above.
+
+Retargeting this leftover at the current public 6.0 setup would put a public paid channel back in place after **Send update to users** stopped writing it, and the next send would leave that channel stale again. Paid-only setups belong on the licence server.
+
+The safe live fix is retirement: delete `update-paid.json` from release `feed` and keep `update-free.json`, `SoulTune-Setup.exe`, and every `build-<n>` setup as they are. A client that still requests the missing file treats HTTP 404 as offline and opens without that update. A current Premium copy that cannot read its paid feed already falls back to the free feed.
+
+The leftover file stays on the `feed` release until that deletion is published.
 
 ## Companion programs
 
@@ -72,4 +86,4 @@ The live free feed has `signed: false` and no `sig`. The companion feeds on this
 
 ## Publishing
 
-Publishing, retention, and cleanup run from the private Soul Tune workflows and from the companion repositories. This repository has no workflow of its own. A file left on a release is the current channel only when its feed still names a download that answers.
+Publishing, retention, and cleanup run from the private Soul Tune workflows and from the companion repositories. This repository has no workflow of its own. A file left on a release is the current channel only when its feed still names a download that answers. Removing leftover `feed/update-paid.json` is a publish of that one asset. Current copies keep reading `update-free.json` and `{licence server}/v1/feed/paid`.
